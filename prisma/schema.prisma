@@ -1,0 +1,521 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model PlatformSettings {
+  id                         String  @id @default("global")
+  registroRequiereAprobacion Boolean @default(false)
+  registroModoCompleto       Boolean @default(false)
+  metamapObligatorio         Boolean @default(false)
+}
+
+model PaymentMethod {
+  id          String   @id @default(cuid())
+  codigo      String   @unique // "paguelofacil" | "yappy" | "paypal" | "manual"
+  nombre      String
+  descripcion String?
+  activo      Boolean  @default(false)
+  config      String?  // JSON con credenciales/keys
+  orden       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  payments      Payment[]
+  subscriptions Subscription[]
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  tenantId        String
+  planId          String?
+  paymentMethodId String?
+  monto           Float
+  moneda          String   @default("USD")
+  estado          String   @default("pendiente") // "pendiente" | "completado" | "fallido" | "reembolsado"
+  transactionId   String?  // ID de la transacción en la pasarela
+  referencia      String?  // Número de referencia legible
+  detalles        String?  // JSON con detalles de la transacción
+  facturado       Boolean  @default(false)
+  fechaPago       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  plan          Plan?          @relation(fields: [planId], references: [id])
+  paymentMethod PaymentMethod? @relation(fields: [paymentMethodId], references: [id])
+}
+
+model Subscription {
+  id                String    @id @default(cuid())
+  tenantId          String    @unique
+  planId            String
+  estado            String    @default("activa") // "activa" | "suspendida" | "cancelada" | "vencida"
+
+  // Tokenized card (PCI compliant — NEVER store raw card data)
+  cardToken         String?   // Token from PagueloFacil
+  cardCodOper       String?   // Operation code for recurring charges
+  cardDisplayNum    String?   // Last 4 digits only: "****1234"
+  cardType          String?   // "VISA" | "MASTERCARD"
+  cardHolderName    String?
+  paymentMethodId   String?
+
+  // Billing cycle
+  diaFacturacion    Int       // Day of month (1-28): e.g. 15 = charge on 15th each month
+  proximoCobro      DateTime
+  ultimoCobro       DateTime?
+
+  // Retry logic
+  intentosFallidos  Int       @default(0) // Max 3, then cancel
+  ultimoIntento     DateTime?
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  plan          Plan           @relation(fields: [planId], references: [id])
+  paymentMethod PaymentMethod? @relation(fields: [paymentMethodId], references: [id])
+}
+
+model SectorRiskMatrix {
+  id          String   @id @default(cuid())
+  sector      String   @unique
+  sectorLabel String
+  descripcion String
+  factores    String   // JSON array of risk factors
+  activo      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model DDCRecord {
+  id                    String    @id @default(cuid())
+  tipo                  String    // "simplificada" | "estandar" | "reforzada"
+  estado                String    @default("borrador")
+
+  // Identidad
+  nombre                String?
+  cedula                String?
+  nacionalidad          String?
+  fechaNacimiento       String?
+  sexo                  String?
+  lugarNacimiento       String?
+  documentType          String?
+
+  // Contacto
+  telefono              String?
+  email                 String?
+  direccion             String?
+  ocupacion             String?
+
+  // Compliance
+  pep                   Boolean   @default(false)
+  origenFondos          String?
+  origenFondosDetalle   String?
+  propositoRelacion     String?
+  actividadEconomica    String?
+  ingresosMensuales     String?
+  referenciasBancarias  String?
+
+  // Reforzada (EDD)
+  fuenteRiqueza         String?
+  estructuraPropiedad   String?
+  aprobadoPor           String?
+  frecuenciaMonitoreo   String?
+  justificacionRelacion String?
+  nivelRiesgo           String    @default("bajo")
+
+  // MetaMap
+  metamapVerificationId String?
+  metamapIdentityId     String?
+  metamapStatus         String?
+  metamapExtractedData  String?
+
+  // Photos
+  selfieUrl             String?
+  documentoFrenteUrl    String?
+  documentoReversoUrl   String?
+
+  // Watchlists
+  watchlistData         String?
+  watchlistHits         Int       @default(0)
+  watchlistsChecked     Int       @default(0)
+
+  // Facematch
+  facematchScore        Float?
+  facematchStatus       String?
+
+  // Docs adicionales
+  documentosAdicionales String?
+
+  // Timestamps
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  completedAt           DateTime?
+
+  // Relations
+  userId                String
+  tenantId              String?
+
+  user                  User      @relation(fields: [userId], references: [id])
+  tenant                Tenant?   @relation(fields: [tenantId], references: [id])
+}
+
+model Plan {
+  id                   String   @id @default(cuid())
+  nombre               String   @unique
+  precio               Float    @default(0)
+  limiteUsuarios       Int      @default(5)
+  limiteVerificaciones Int      @default(100)
+  modulosActivos       String   // JSON array
+  features             String?  // JSON array
+  recomendado          Boolean  @default(false)
+  activo               Boolean  @default(true)
+  orden                Int      @default(0)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  tenants  Tenant[]
+  payments      Payment[]
+  subscriptions Subscription[]
+}
+
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  ruc       String   @unique
+  tipo      String
+  direccion String?
+  telefono  String?
+  email     String?
+  activo    Boolean  @default(true)
+  planId    String?
+  representanteLegal    String?
+  representanteCedula   String?
+  representanteCargo    String?
+  fechaConstitucion     String?
+  registroPublico       String?
+  actividadEconomica    String?
+  personaEnlaceNombre   String?
+  personaEnlaceCedula   String?
+  personaEnlaceCargo    String?
+  personaEnlaceEmail    String?
+  personaEnlaceTelefono String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  plan                         Plan?    @relation(fields: [planId], references: [id])
+  users                        User[]
+  customRoles                  CustomRole[]
+  clients                      Client[]
+  companies                    Company[]
+  dueDiligences                DueDiligence[]
+  uafReports                   UAFReport[]
+  documents                    Document[]
+  metaMapVerifications         MetaMapVerification[]
+  metaMapBusinessVerifications MetaMapBusinessVerification[]
+  ddcRecords                   DDCRecord[]
+  payments                     Payment[]
+  subscription                 Subscription?
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  password      String?
+  image         String?
+  role          String    @default("consultor")
+  mustChangePassword Boolean  @default(true)
+  otpCode            String?
+  otpExpiresAt       DateTime?
+  resetToken         String?
+  resetTokenExpiresAt DateTime?
+  customRoleId       String?
+  tenantId      String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  customRole                    CustomRole? @relation(fields: [customRoleId], references: [id])
+  tenant                        Tenant?   @relation(fields: [tenantId], references: [id])
+  accounts                      Account[]
+  sessions                      Session[]
+  clients                       Client[]
+  companies                     Company[]
+  dueDiligences                 DueDiligence[]
+  uafReports                    UAFReport[]
+  documents                     Document[]
+  metaMapVerifications          MetaMapVerification[]
+  metaMapBusinessVerifications  MetaMapBusinessVerification[]
+  ddcRecords                    DDCRecord[]
+  notifications                 Notification[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Client {
+  id            String   @id @default(cuid())
+  nombre        String
+  cedula        String
+  nacionalidad  String
+  direccion     String
+  telefono      String
+  email         String?
+  pep           Boolean  @default(false)
+  origenFondos  String?
+  ocupacion     String?
+  cedulaFrontalUrl String?
+  cedulaReversoUrl String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  userId        String
+  tenantId      String?
+
+  user                 User                  @relation(fields: [userId], references: [id])
+  tenant               Tenant?               @relation(fields: [tenantId], references: [id])
+  dueDiligences        DueDiligence[]
+  documents            Document[]
+  metaMapVerifications MetaMapVerification[]
+
+  @@unique([tenantId, cedula])
+}
+
+model Company {
+  id                 String   @id @default(cuid())
+  nombre             String
+  ruc                String
+  tipoSociedad       String
+  representanteLegal String
+  direccion          String
+  telefono           String
+  email              String?
+  actividad          String
+  fechaConstitucion  DateTime?
+  beneficiarioFinal  String?
+  estructuraAccionaria String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  userId             String
+  tenantId           String?
+
+  user                         User                          @relation(fields: [userId], references: [id])
+  tenant                       Tenant?                       @relation(fields: [tenantId], references: [id])
+  dueDiligences                DueDiligence[]
+  metaMapBusinessVerifications MetaMapBusinessVerification[]
+
+  @@unique([tenantId, ruc])
+}
+
+model DueDiligence {
+  id            String   @id @default(cuid())
+  tipo          String   // "persona" | "empresa"
+  nivelRiesgo   String   @default("bajo") // "bajo" | "medio" | "alto"
+  estado        String   @default("pendiente") // "pendiente" | "en_proceso" | "completada" | "rechazada"
+  observaciones String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  userId        String
+  clientId      String?
+  companyId     String?
+  tenantId      String?
+
+  user         User          @relation(fields: [userId], references: [id])
+  client       Client?       @relation(fields: [clientId], references: [id])
+  company      Company?      @relation(fields: [companyId], references: [id])
+  tenant       Tenant?       @relation(fields: [tenantId], references: [id])
+  riskFactors  RiskFactor[]
+  uafReports   UAFReport[]
+  documents    Document[]
+}
+
+model RiskFactor {
+  id              String @id @default(cuid())
+  factor          String
+  probabilidad    Int    // 1-5
+  impacto         Int    // 1-5
+  nivelRiesgo     String // calculado
+  mitigacion      String?
+  dueDiligenceId  String
+
+  dueDiligence DueDiligence @relation(fields: [dueDiligenceId], references: [id], onDelete: Cascade)
+}
+
+model UAFReport {
+  id              String   @id @default(cuid())
+  tipo            String   // "ROS" | "ROE"
+  descripcion     String
+  montoOperacion  Float
+  moneda          String   @default("USD")
+  fechaOperacion  DateTime
+  estado          String   @default("borrador") // "borrador" | "enviado" | "archivado"
+  nombreCliente   String?
+  cedulaCliente   String?
+  tipoOperacion   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  userId          String
+  dueDiligenceId  String?
+  tenantId        String?
+
+  user         User          @relation(fields: [userId], references: [id])
+  dueDiligence DueDiligence? @relation(fields: [dueDiligenceId], references: [id])
+  tenant       Tenant?       @relation(fields: [tenantId], references: [id])
+}
+
+model Document {
+  id              String   @id @default(cuid())
+  nombre          String
+  tipo            String   // "cedula" | "documento" | "reporte" | "otro"
+  url             String
+  tamano          Int
+  createdAt       DateTime @default(now())
+  userId          String
+  clientId        String?
+  dueDiligenceId  String?
+  tenantId        String?
+
+  user         User          @relation(fields: [userId], references: [id])
+  client       Client?       @relation(fields: [clientId], references: [id])
+  dueDiligence DueDiligence? @relation(fields: [dueDiligenceId], references: [id])
+  tenant       Tenant?       @relation(fields: [tenantId], references: [id])
+}
+
+model CustomRole {
+  id          String   @id @default(cuid())
+  name        String
+  permissions String   // JSON string
+  tenantId    String
+  createdAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  users  User[]
+
+  @@unique([tenantId, name])
+}
+
+model MetaMapVerification {
+  id              String   @id @default(cuid())
+  identityId      String?  // MetaMap identity ID
+  verificationId  String?  // MetaMap verification ID
+  status          String   @default("pending") // "pending" | "verified" | "reviewNeeded" | "rejected"
+  flowId          String?
+  dashboardUrl    String?
+  documentType    String?  // "national-id" | "passport" | "drivers-license"
+  extractedData   String?  // JSON string with extracted document data
+  riskScore       Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  userId          String
+  clientId        String?
+  tenantId        String?
+
+  user   User    @relation(fields: [userId], references: [id])
+  client Client? @relation(fields: [clientId], references: [id])
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+}
+
+model MetaMapBusinessVerification {
+  id              String   @id @default(cuid())
+  identityId      String?
+  verificationId  String?
+  status          String   @default("pending")
+  flowId          String?
+  dashboardUrl    String?
+  businessType    String?
+  extractedData   String?
+  riskScore       Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  userId          String
+  companyId       String?
+  tenantId        String?
+
+  user    User     @relation(fields: [userId], references: [id])
+  company Company? @relation(fields: [companyId], references: [id])
+  tenant  Tenant?  @relation(fields: [tenantId], references: [id])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  tipo      String   // "ddc_completada" | "ddc_pendiente_aprobacion" | "ddc_aprobada" | "ddc_rechazada" | "verificacion_completada" | "usuario_creado" | "sistema"
+  titulo    String
+  mensaje   String
+  leida     Boolean  @default(false)
+  userId    String
+  tenantId  String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model MonitoringSchedule {
+  id               String    @id @default(cuid())
+  ddcRecordId      String
+  frecuencia       String    // "mensual" | "trimestral" | "semestral" | "anual"
+  ultimoScreening  DateTime?
+  proximoScreening DateTime
+  activo           Boolean   @default(true)
+  resultadoUltimo  String?   // JSON with last screening result
+  tenantId         String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+model DDCChangeLog {
+  id            String   @id @default(cuid())
+  ddcRecordId   String
+  campo         String
+  valorAnterior String?
+  valorNuevo    String?
+  userId        String
+  createdAt     DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String   // "login" | "create" | "update" | "delete" | "approve" | "reject" | "export"
+  module    String   // "auth" | "ddc" | "uaf" | "users" | "tenant" | "metamap"
+  userId    String
+  tenantId  String?
+  details   String?
+  ip        String?
+  createdAt DateTime @default(now())
+}

@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev",
+      "runtimeExecutable": "/bin/bash",
+      "runtimeArgs": ["/Users/rudolfphusburton/Documents/zd-legal-services/start-dev.sh"],
+      "autoPort": true,
+      "cwd": "/Users/rudolfphusburton/Documents/zd-legal-services"
+    }
+  ]
+}
