@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getMetaMapConfig } from "@/lib/metamap";
+import { requireModuleEnabled } from "@/lib/platform-modules";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -9,6 +10,9 @@ export async function POST(request: Request) {
   }
   const tenantId = (session.user as any).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("verificacion_id");
+  if (blocked) return blocked;
 
   const config = getMetaMapConfig();
   if (!config.isConfigured) {

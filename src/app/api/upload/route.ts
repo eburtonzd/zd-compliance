@@ -4,6 +4,7 @@ import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import { v4 as uuidv4 } from "uuid";
 import { validateFile } from "@/lib/validation";
+import { requireModuleEnabled } from "@/lib/platform-modules";
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -12,6 +13,9 @@ export async function POST(request: Request) {
   }
   const tenantId = (session.user as any).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("documentos");
+  if (blocked) return blocked;
 
   const formData = await request.formData();
   const file = formData.get("file") as File;

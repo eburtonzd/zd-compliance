@@ -2,25 +2,43 @@ import { prisma } from "@/lib/prisma";
 import { getMetaMapToken } from "@/lib/metamap";
 import crypto from "crypto";
 
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+
 export async function POST(request: Request) {
-  const signature = request.headers.get("x-signature") || request.headers.get("x-webhook-signature");
   const rawBody = await request.text();
-  const body = JSON.parse(rawBody);
 
   const secret = process.env.METAMAP_WEBHOOK_SECRET;
-  if (secret && signature) {
-    const expectedSignature = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
-    if (signature !== expectedSignature) {
+  if (secret) {
+    const signature =
+      request.headers.get("x-signature") ||
+      request.headers.get("x-webhook-signature");
+    if (!signature) {
+      return Response.json({ error: "Missing signature" }, { status: 403 });
+    }
+    const expectedSignature = crypto
+      .createHmac("sha256", secret)
+      .update(rawBody)
+      .digest("hex");
+    if (!timingSafeEqualStr(signature, expectedSignature)) {
       console.warn("[WEBHOOK] Invalid signature");
       return Response.json({ error: "Invalid signature" }, { status: 403 });
     }
   }
 
-  console.log("[WEBHOOK] Received:", body.eventName, "resource:", body.resource);
+  let body: { eventName?: string; resource?: string; metadata?: Record<string, string> };
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return Response.json({ error: "Invalid JSON" }, { status: 400 });
+  }
 
   // Only process verification_completed
   if (body.eventName !== "verification_completed") {
-    console.log("[WEBHOOK] Ignoring event:", body.eventName);
     return Response.json({ received: true });
   }
 
@@ -29,7 +47,6 @@ export async function POST(request: Request) {
   const userId = metadata?.userId;
 
   if (!resourceUrl) {
-    console.log("[WEBHOOK] No resource URL");
     return Response.json({ received: true });
   }
 
@@ -43,11 +60,8 @@ export async function POST(request: Request) {
   }
 
   if (!verification) {
-    console.log("[WEBHOOK] No pending verification found for userId:", userId);
     return Response.json({ received: true });
   }
-
-  console.log("[WEBHOOK] Found DB record:", verification.id, "- Fetching resource:", resourceUrl);
 
   // GET the resource URL to get the full verification data
   try {
@@ -59,11 +73,11 @@ export async function POST(request: Request) {
 
     if (!res.ok) {
       console.error("[WEBHOOK] Failed to fetch resource:", res.status);
-      return Response.json({ received: true });
+      // Return 500 so MetaMap retries — otherwise the verification stays pending forever.
+      return Response.json({ error: "Failed to fetch resource" }, { status: 500 });
     }
 
     const fullData = await res.json();
-    console.log("[WEBHOOK] Got full data. identity.status:", fullData.identity?.status);
 
     // Extract ALL data from MetaMap response
     const status = fullData.identity?.status || "verified";
@@ -140,16 +154,10 @@ export async function POST(request: Request) {
         extractedData: JSON.stringify(extractedData),
       },
     });
-
-    console.log("[WEBHOOK] Saved to DB:", {
-      dbId: verification.id,
-      status,
-      identityId,
-      verificationId: mmVerifId,
-      fieldsExtracted: Object.keys(extractedData).length,
-    });
   } catch (e) {
     console.error("[WEBHOOK] Error fetching resource:", e);
+    // Return 500 so MetaMap retries
+    return Response.json({ error: "Processing failed" }, { status: 500 });
   }
 
   return Response.json({ received: true });

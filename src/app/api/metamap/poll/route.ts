@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requireModuleEnabled } from "@/lib/platform-modules";
 
 const FINAL_STATUSES = ["verified", "reviewNeeded", "rejected"];
 
@@ -10,6 +11,9 @@ export async function GET(request: Request) {
   }
   const tenantId = (session.user as any).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("verificacion_id");
+  if (blocked) return blocked;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");

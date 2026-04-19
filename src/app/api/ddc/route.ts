@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requireModuleEnabled } from "@/lib/platform-modules";
 
 export async function GET(request: Request) {
   const session = await auth();
@@ -8,6 +9,9 @@ export async function GET(request: Request) {
   }
   const tenantId = (session.user as any).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("dd_personas");
+  if (blocked) return blocked;
 
   const { searchParams } = new URL(request.url);
   const tipo = searchParams.get("tipo");
@@ -31,6 +35,9 @@ export async function POST(request: Request) {
   }
   const tenantId = (session.user as any).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("dd_personas");
+  if (blocked) return blocked;
 
   const body = await request.json();
 

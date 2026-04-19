@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { unlink } from "fs/promises";
 import { join } from "path";
+import { requireModuleEnabled } from "@/lib/platform-modules";
 
 export async function GET() {
   const session = await auth();
@@ -10,6 +11,9 @@ export async function GET() {
   }
   const tenantId = (session.user as any).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("documentos");
+  if (blocked) return blocked;
 
   const documents = await prisma.document.findMany({
     where: { tenantId },
@@ -27,6 +31,9 @@ export async function DELETE(request: Request) {
   }
   const tenantId = (session.user as any).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("documentos");
+  if (blocked) return blocked;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");

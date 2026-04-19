@@ -1,14 +1,18 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getMetaMapBusinessConfig } from "@/lib/metamap";
+import { requireModuleEnabled } from "@/lib/platform-modules";
 
 export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return Response.json({ error: "No autorizado" }, { status: 401 });
   }
-  const tenantId = (session.user as any).tenantId;
+  const tenantId = (session.user as { tenantId?: string }).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("verificacion_empresa");
+  if (blocked) return blocked;
 
   const config = getMetaMapBusinessConfig();
   if (!config.isConfigured) {
@@ -42,11 +46,13 @@ export async function PUT(request: Request) {
   if (!session?.user?.id) {
     return Response.json({ error: "No autorizado" }, { status: 401 });
   }
+  const tenantId = (session.user as { tenantId?: string }).tenantId;
+  if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
 
   const body = await request.json();
 
   const verification = await prisma.metaMapBusinessVerification.findFirst({
-    where: { id: body.verificationId, userId: session.user.id },
+    where: { id: body.verificationId, userId: session.user.id, tenantId },
   });
 
   if (!verification) {
@@ -59,12 +65,6 @@ export async function PUT(request: Request) {
       identityId: body.identityId || verification.identityId,
       verificationId: body.metamapVerificationId || verification.verificationId,
     },
-  });
-
-  console.log("[KYB-VERIFY PUT] Saved MetaMap IDs:", {
-    dbId: updated.id,
-    identityId: updated.identityId,
-    verificationId: updated.verificationId,
   });
 
   return Response.json(updated);

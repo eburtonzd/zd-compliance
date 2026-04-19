@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { calcularNivelRiesgo } from "@/lib/utils";
+import { requireModuleEnabled } from "@/lib/platform-modules";
 
 export async function GET(request: Request) {
   const session = await auth();
@@ -9,6 +10,9 @@ export async function GET(request: Request) {
   }
   const tenantId = (session.user as any).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("matriz_riesgo");
+  if (blocked) return blocked;
 
   const { searchParams } = new URL(request.url);
   const dueDiligenceId = searchParams.get("dueDiligenceId");
@@ -29,6 +33,9 @@ export async function POST(request: Request) {
   if (!session?.user?.id) {
     return Response.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const blocked = await requireModuleEnabled("matriz_riesgo");
+  if (blocked) return blocked;
 
   const body = await request.json();
   const nivelRiesgo = calcularNivelRiesgo(body.probabilidad, body.impacto);
@@ -52,6 +59,9 @@ export async function DELETE(request: Request) {
   if (!session?.user?.id) {
     return Response.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const blocked = await requireModuleEnabled("matriz_riesgo");
+  if (blocked) return blocked;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");

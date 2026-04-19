@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { runKYCInvestigation } from "@/lib/kyc-engine";
 import { calculateNextScreening } from "@/app/api/monitoring/route";
+import { requireModuleEnabled } from "@/lib/platform-modules";
 import type { NextRequest } from "next/server";
 
 export async function POST(request: NextRequest) {
@@ -11,6 +12,9 @@ export async function POST(request: NextRequest) {
   }
   const tenantId = (session.user as any).tenantId;
   if (!tenantId) return Response.json({ error: "Sin tenant asignado" }, { status: 403 });
+
+  const blocked = await requireModuleEnabled("dd_personas");
+  if (blocked) return blocked;
 
   const body = await request.json();
   const { scheduleId } = body;

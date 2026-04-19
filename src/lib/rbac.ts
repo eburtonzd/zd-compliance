@@ -147,10 +147,47 @@ export function hasCustomPermission(permissions: string, module: Module, action:
   }
 }
 
+/**
+ * Checks if a user can perform an action on a module, considering both
+ * their base role and their assigned custom role (if any).
+ *
+ * Rule: super_admin always passes. Base role `admin` also passes. Otherwise,
+ * the custom role's permissions (if present) are consulted.
+ */
+export function canPerform(
+  baseRole: string,
+  customRolePermissions: string | null | undefined,
+  module: Module,
+  action: Action
+): boolean {
+  if (baseRole === "super_admin") return true;
+  if (hasPermission(baseRole, module, action)) return true;
+  if (customRolePermissions) {
+    return hasCustomPermission(customRolePermissions, module, action);
+  }
+  return false;
+}
+
 export const ALL_ROLES: { value: Role; label: string }[] = [
   { value: "admin", label: "Administrador" },
   { value: "oficial_cumplimiento", label: "Oficial de Cumplimiento" },
   { value: "enlace", label: "Enlace UAF" },
   { value: "consultor", label: "Consultor" },
   { value: "auditor", label: "Auditor" },
+];
+
+/**
+ * Business modules that the super admin can toggle on/off platform-wide.
+ * Core modules (dashboard, admin panels, user/tenant management) are intentionally
+ * excluded — disabling them would break the app.
+ */
+export const TOGGLEABLE_MODULES: { value: Module; label: string; description: string }[] = [
+  { value: "dd_personas", label: "DDC Personas", description: "Debida diligencia de personas naturales (simplificada/estándar/reforzada)" },
+  { value: "dd_empresas", label: "DDC Empresas", description: "Debida diligencia de personas jurídicas" },
+  { value: "verificacion_id", label: "Verificación de Identidad", description: "KYC con MetaMap (cédula, selfie, facematch, watchlists)" },
+  { value: "verificacion_empresa", label: "Verificación de Empresa", description: "KYB con MetaMap (documentos corporativos)" },
+  { value: "kyc_investigacion", label: "KYC Investigación", description: "Búsqueda OFAC/PEP, riesgo geográfico, scoring" },
+  { value: "matriz_riesgo", label: "Matriz de Riesgo", description: "Matrices sectoriales y factores de riesgo" },
+  { value: "reportes_uaf", label: "Reportes UAF", description: "Generación de ROS/ROE para la UAF Panamá" },
+  { value: "documentos", label: "Documentos", description: "Gestor de documentos y uploads" },
 ];

@@ -1,12 +1,16 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getMetaMapToken } from "@/lib/metamap";
+import { requireModuleEnabled } from "@/lib/platform-modules";
 
 export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return Response.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const blocked = await requireModuleEnabled("verificacion_id");
+  if (blocked) return blocked;
 
   const body = await request.json();
   const { verificationId, metamapUrl, metamapVerificationId, metamapIdentityId } = body;

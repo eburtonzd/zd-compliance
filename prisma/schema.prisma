@@ -12,6 +12,7 @@ model PlatformSettings {
   registroRequiereAprobacion Boolean @default(false)
   registroModoCompleto       Boolean @default(false)
   metamapObligatorio         Boolean @default(false)
+  disabledModules            String  @default("[]") // JSON array of Module codes disabled platform-wide
 }
 
 model PaymentMethod {

@@ -1,18 +1,36 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ALL_ROLES } from "@/lib/rbac";
+
+interface CustomRoleRef {
+  id: string;
+  name: string;
+}
 
 export default function NuevoUsuarioPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [customRoles, setCustomRoles] = useState<CustomRoleRef[]>([]);
   const [form, setForm] = useState({
     nombre: "",
     email: "",
     role: "consultor",
+    customRoleId: "",
   });
+
+  useEffect(() => {
+    fetch("/api/tenant/roles")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setCustomRoles(data.map((r: { id: string; name: string }) => ({ id: r.id, name: r.name })));
+        }
+      })
+      .catch(() => setCustomRoles([]));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,7 +41,12 @@ export default function NuevoUsuarioPage() {
       const res = await fetch("/api/tenant/usuarios", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          nombre: form.nombre,
+          email: form.email,
+          role: form.role,
+          customRoleId: form.customRoleId || null,
+        }),
       });
 
       if (!res.ok) {
@@ -32,8 +55,8 @@ export default function NuevoUsuarioPage() {
       }
 
       router.push("/dashboard/usuarios");
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al crear usuario");
     } finally {
       setLoading(false);
     }
@@ -77,7 +100,7 @@ export default function NuevoUsuarioPage() {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Rol</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Rol Base</label>
           <select
             value={form.role}
             onChange={(e) => setForm({ ...form, role: e.target.value })}
@@ -89,6 +112,27 @@ export default function NuevoUsuarioPage() {
               </option>
             ))}
           </select>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Rol Personalizado <span className="text-gray-400 font-normal">(opcional)</span>
+          </label>
+          <select
+            value={form.customRoleId}
+            onChange={(e) => setForm({ ...form, customRoleId: e.target.value })}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-gold-400 focus:border-gold-400 outline-none"
+          >
+            <option value="">— Ninguno —</option>
+            {customRoles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-gray-500 mt-1">
+            Los permisos del rol personalizado se suman a los del rol base. Configúralos en <a href="/dashboard/roles" className="text-gold-600 hover:underline">Roles</a>.
+          </p>
         </div>
 
         <div className="flex gap-3 pt-4">

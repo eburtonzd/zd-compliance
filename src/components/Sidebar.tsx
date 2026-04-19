@@ -6,6 +6,11 @@ import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { canAccessModule, type Module } from "@/lib/rbac";
 
+interface PermissionsResponse {
+  disabledModules: string[];
+  can: Record<string, Record<string, boolean>>;
+}
+
 interface NavItem {
   name: string;
   href: string;
@@ -116,8 +121,18 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
   const { data: session } = useSession();
   const userRole = (session?.user as { role?: string })?.role || "consultor";
   const [planModules, setPlanModules] = useState<string[] | null>(null);
+  const [perms, setPerms] = useState<PermissionsResponse | null>(null);
 
   useEffect(() => {
+    fetch("/api/profile/permissions")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data && typeof data === "object" && "can" in data) {
+          setPerms(data as PermissionsResponse);
+        }
+      })
+      .catch(() => setPerms(null));
+
     if (userRole === "super_admin") { setPlanModules(null); return; }
     fetch("/api/tenant/panel")
       .then((r) => r.json())
@@ -134,8 +149,17 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
       .catch(() => setPlanModules(null));
   }, [userRole]);
 
+  const disabledSet = new Set(perms?.disabledModules ?? []);
+
   const visibleNav = navigation.filter((item) => {
-    if (!canAccessModule(userRole, item.module)) return false;
+    // Platform killswitch by super admin wins over everything
+    if (disabledSet.has(item.module)) return false;
+    // Role-based (fallback to sync check until perms load, then strictly use perms)
+    if (perms) {
+      if (!perms.can[item.module]?.ver) return false;
+    } else {
+      if (!canAccessModule(userRole, item.module)) return false;
+    }
     if (planModules !== null && item.planModule) return planModules.includes(item.planModule);
     return true;
   });
