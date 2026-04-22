@@ -15,6 +15,8 @@ interface OnboardingSettings {
   metamapObligatorio?: boolean;
 }
 
+type ConfigError = null | "module_disabled" | "env_missing" | "network_error";
+
 interface DDCForm {
   nombre: string;
   cedula: string;
@@ -76,6 +78,7 @@ export default function NuevaDDCPage() {
   const [form, setForm] = useState<DDCForm>({ ...emptyForm });
   const [extractedFields, setExtractedFields] = useState<Set<string>>(new Set());
   const [config, setConfig] = useState<MetaMapConfig | null>(null);
+  const [configError, setConfigError] = useState<ConfigError>(null);
   const [settings, setSettings] = useState<OnboardingSettings | null>(null);
   const [sdkLoaded, setSdkLoaded] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
@@ -95,17 +98,35 @@ export default function NuevaDDCPage() {
 
   // Fetch MetaMap config + onboarding settings when entering step 2
   useEffect(() => {
-    if (step === 2) {
-      Promise.all([
-        fetch("/api/metamap/config").then((r) => r.json()),
-        fetch("/api/onboarding/settings").then((r) => r.json()),
-      ])
-        .then(([cfg, sett]) => {
-          setConfig(cfg);
-          setSettings(sett);
-        })
-        .catch(() => {});
-    }
+    if (step !== 2) return;
+
+    setConfigError(null);
+    setConfig(null);
+
+    // MetaMap config — can fail with 403 (module disabled) or 200 + isConfigured=false (env missing)
+    fetch("/api/metamap/config")
+      .then(async (r) => {
+        if (r.status === 403) {
+          setConfigError("module_disabled");
+          return;
+        }
+        if (!r.ok) {
+          setConfigError("network_error");
+          return;
+        }
+        const cfg = (await r.json()) as MetaMapConfig;
+        setConfig(cfg);
+        if (!cfg.isConfigured) setConfigError("env_missing");
+      })
+      .catch(() => setConfigError("network_error"));
+
+    // Platform settings (registro/metamap flags) — always readable
+    fetch("/api/onboarding/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((sett) => {
+        if (sett) setSettings(sett);
+      })
+      .catch(() => {});
   }, [step]);
 
   const updateField = (field: keyof DDCForm, value: string | boolean) => {
@@ -494,7 +515,46 @@ export default function NuevaDDCPage() {
             Verificaci&oacute;n de Identidad
           </h2>
 
-          {config?.isConfigured ? (
+          {configError === "module_disabled" ? (
+            <div className="bg-red-50 border border-red-300 rounded-xl p-6 mb-6">
+              <div className="flex items-start gap-3">
+                <svg className="w-6 h-6 text-red-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                </svg>
+                <div className="flex-1">
+                  <h3 className="font-semibold text-red-800">Verificaci&oacute;n de Identidad deshabilitada</h3>
+                  <p className="text-sm text-red-700 mt-1">
+                    El m&oacute;dulo <strong>Verificaci&oacute;n de Identidad</strong> fue desactivado por el administrador de la plataforma.
+                    {settings?.metamapObligatorio
+                      ? " Como MetaMap es obligatorio para completar DDCs, no podr&aacute;s continuar hasta que el super administrador reactive el m&oacute;dulo desde /admin/configuracion."
+                      : " Puedes continuar sin verificaci&oacute;n de identidad."}
+                  </p>
+                  {!settings?.metamapObligatorio && (
+                    <button
+                      onClick={() => setStep(3)}
+                      className="mt-4 bg-red-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-red-700 transition text-sm"
+                    >
+                      Continuar sin verificaci&oacute;n
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : configError === "network_error" ? (
+            <div className="bg-orange-50 border border-orange-300 rounded-xl p-6 mb-6">
+              <div className="flex items-start gap-3">
+                <svg className="w-6 h-6 text-orange-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <div>
+                  <h3 className="font-semibold text-orange-800">Error al cargar configuraci&oacute;n de MetaMap</h3>
+                  <p className="text-sm text-orange-700 mt-1">
+                    No se pudo contactar el servidor. Revisa tu conexi&oacute;n y recarga la p&aacute;gina.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : config?.isConfigured ? (
             <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-100 mb-6">
               {/* Hidden MetaMap button */}
               <div style={{ position: "fixed", top: -9999, left: -9999 }}>
@@ -548,7 +608,7 @@ export default function NuevaDDCPage() {
                 </div>
               )}
             </div>
-          ) : settings?.metamapObligatorio ? (
+          ) : configError === "env_missing" && settings?.metamapObligatorio ? (
             <div className="bg-amber-50 border border-amber-300 rounded-xl p-6 mb-6">
               <div className="flex items-start gap-3">
                 <svg className="w-6 h-6 text-amber-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -557,7 +617,10 @@ export default function NuevaDDCPage() {
                 <div>
                   <h3 className="font-semibold text-amber-800">MetaMap es obligatorio pero no est&aacute; configurado</h3>
                   <p className="text-sm text-amber-700 mt-1">
-                    Configure las credenciales de MetaMap en la secci&oacute;n de administraci&oacute;n.
+                    Faltan las variables de entorno <code className="bg-amber-100 px-1 rounded">METAMAP_CLIENT_ID</code> y{" "}
+                    <code className="bg-amber-100 px-1 rounded">METAMAP_FLOW_ID</code>. Agr&eacute;galas al archivo{" "}
+                    <code className="bg-amber-100 px-1 rounded">.env</code> y reinicia el servidor, o desactiva la
+                    obligatoriedad de MetaMap en <strong>/admin/configuracion</strong>.
                   </p>
                 </div>
               </div>
@@ -583,7 +646,7 @@ export default function NuevaDDCPage() {
             >
               Anterior
             </button>
-            {config?.isConfigured && !settings?.metamapObligatorio && !metamapDone && (
+            {!settings?.metamapObligatorio && !metamapDone && (
               <button
                 onClick={() => setStep(3)}
                 className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition"
